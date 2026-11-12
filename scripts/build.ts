@@ -20,8 +20,8 @@ const inputs=[...await walk(resolve(root,'src')),...await walk(resolve(root,'app
 const hash=createHash('sha256');for(const file of inputs.sort()){hash.update(relative(root,file));hash.update(await readFile(file));}
 const version=hash.digest('hex').slice(0,16);
 const run=(args:string[])=>{const r=spawnSync(process.execPath,args,{cwd:root,stdio:'inherit',env:{...process.env,NEXT_TELEMETRY_DISABLED:'1',CHORYN_BUILD:version}});if(r.status!==0)process.exit(r.status??1);};
-// Strict type checks: the app, the service worker and the tooling scripts.
-for(const project of ['tsconfig.json','tsconfig.worker.json','tsconfig.scripts.json'])run(['node_modules/typescript/bin/tsc','--noEmit','-p',project]);
+// Strict type checks: the app, the service worker, the tooling scripts and the regression tests.
+for(const project of ['tsconfig.json','tsconfig.worker.json','tsconfig.scripts.json','tsconfig.tests.json'])run(['node_modules/typescript/bin/tsc','--noEmit','-p',project]);
 run(['node_modules/next/dist/bin/next','build','--webpack']);
 await rm(dist,{recursive:true,force:true});await cp(resolve(root,'out'),dist,{recursive:true});
 await mkdir(resolve(dist,'src'),{recursive:true});

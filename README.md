@@ -61,7 +61,7 @@ npm start
 
 Stop the development server before starting the production preview on the same port. Use the production preview to check the generated offline shell. If an earlier CHORYN worker controls that local origin, use its **Save and update** action or use a separate development port.
 
-`npm run build` checks application and worker types, runs `next build`, and prepares `dist/` with checksums for all exported bundles and assets. `npm start` serves that export; it does not require a running Next.js server.
+`npm run build` checks application, worker, script and test types, runs `next build`, and prepares `dist/` with checksums for all exported bundles and assets. `npm start` serves that export; it does not require a running Next.js server.
 
 ## Check the source
 
@@ -72,9 +72,9 @@ npm test
 npm run bench
 ```
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the build (which includes both type checks), the tests and the benchmark on every pull request and every push to `main`.
+GitHub Actions (`.github/workflows/ci.yml`) runs the build (which includes every type check, tests included), the tests and the benchmark on every pull request and every push to `main`.
 
-The tests exercise formation sampling, attendance protection, editing, persistence, capture and media workflows. The runner creates ignored JavaScript fixtures from the checked TypeScript modules for the existing Node/VM tests; production uses the Next.js bundles. Framework checks verify the actual exported HTML, lazy chunks and offline worker. Build before testing. See [VERIFICATION.md](VERIFICATION.md) for the distinction between controlled doubles and interactive browser evidence.
+The tests exercise formation sampling, attendance protection, editing, persistence, capture and media workflows. They are type-checked TypeScript (`tsconfig.tests.json`); the runner strips them and the checked application modules into ignored JavaScript fixtures for the Node/VM tests, while production uses the Next.js bundles. Framework checks verify the actual exported HTML, lazy chunks and offline worker. Build before testing. See [VERIFICATION.md](VERIFICATION.md) for the distinction between controlled doubles and interactive browser evidence.
 
 ## A typical session
 
