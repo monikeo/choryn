@@ -25,6 +25,24 @@ export function travelDirection(dx:number,dz:number){
   return parts.length?`toward ${parts.join(' ')}`:'in place';
 }
 
+/** Longest dancer link the studio creates; longer URLs are unreliable to share in messaging apps. */
+export const PART_LINK_LIMIT=120000;
+/** Reads a dancer link's hash, `#part=<performer id>:<base64 project>`, or null for any other hash. */
+export function parsePartLink(hash:string){const match=/^#part=([A-Za-z0-9_-]{1,80}):([A-Za-z0-9+/=]+)$/.exec(hash);return match?{performerId:match[1],data:match[2]}:null;}
+/**
+ * A read-only link that opens one dancer's cue sheet. The project travels in the
+ * link itself (nothing is uploaded); the floor-plan image and reference video are
+ * left out to keep it short.
+ */
+export function partLinkFor(project:Project,performerId:string,base:string){
+  if(!project.performers.some(p=>p.id===performerId))throw Error('Choose a performer.');
+  const shared={...project,referenceVideo:null,production:project.production&&{...project.production,stage:{...project.production.stage,image:null}}};
+  const bytes=new TextEncoder().encode(JSON.stringify(shared));
+  if(bytes.length>PART_LINK_LIMIT)throw Error('This project is too large for a dancer link. Use Download my pack instead.');
+  let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+  return `${base}#part=${performerId}:${btoa(binary)}`;
+}
+
 export function myPart(project:Project,performerId:string):PartStep[]{
   const person=project.performers.find(p=>p.id===performerId);if(!person)throw Error('Choose a performer.');
   const names=new Map(project.performers.map(p=>[p.id,p.name])),offset=project.music?.beatOffset||0;

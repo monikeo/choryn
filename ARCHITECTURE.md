@@ -1,6 +1,6 @@
 # Application architecture
 
-CHORYN 0.19 runs on Next.js 16.4.3, React 19.3.1 and TypeScript 5.9.3. The exact dependencies are pinned in `package-lock.json`.
+CHORYN 0.20 runs on Next.js 16.4.3, React 19.3.1 and TypeScript 5.9.3. The exact dependencies are pinned in `package-lock.json`.
 
 ## Routes and rendering
 
@@ -45,7 +45,12 @@ The creative tools write ordinary project data, so playback, analysis, exports, 
 - **Variations** (`src/formation-variations.ts`) and the **Shapes palette** reuse `fitToStage` and the shortest-travel assignment. A drop converts the pointer through `#stage-transform`'s screen matrix, so rotated, mirrored and zoomed views place the shape where the finger lifts.
 - **Music structure** (`src/music-structure.ts`) derives 8-count phrases from the tempo and count 1. Song sections compare loudness phrase by phrase; snapping uses the timeline model, so locks and linked events behave as they do for a drag.
 - **Problems lane** (`src/problems-model.ts`) groups `evaluateTransition` issues per formation, kind and phase (holding or travelling). Results are cached per transition content, so an edit re-checks only the moves next to the changed formation. The lane updates shortly after edits settle and never during playback.
-- **Editing history** labels undo snapshots with `describeChange` and jumps several steps with `undo(redo, steps)`.
+- **Editing history** labels undo snapshots with `describeChange` and jumps several steps with `undo(redo, steps)`. `src/history-store.ts` keeps each project's steps in session storage after every save, so a reload restores them. Each step is serialised once; the oldest are dropped past a 1.5 MB budget, and a history is ignored if the project was saved since, for example from another tab.
+- **Background checks**: the problems lane posts the project (without its floor-plan image) to `src/problems-worker.ts`, a module worker that webpack emits as its own chunk. The build precaches it like every other file. The lane draws the last result at once and updates when the worker replies; without workers it checks on the main thread.
+- **Dancer links** (`#part=<performer id>:<base64 project>`) open read-only on that dancer's cue sheet. They use the same decoding and validation as rehearsal links and are capped at 120 kB.
+- **3D shape drops** use the 3D stage's own floor picking (`Stage3D.floorAt`), and preview the landing spots as ghost dancers.
+- **Sample show** (`src/sample-project.ts`): new projects start from the generated show, made rehearsable with shortest-travel spots, 8-second moves and the problems lane's fixes. Shows of up to 20 dancers start with no problems.
+- **Wi-Fi preview**: `npm run start:lan` binds the static preview to all interfaces. Over plain http, backups hash with a built-in SHA-256, because `crypto.subtle` needs a secure context.
 - **Simple / Pro** sets `data-level` on the document; Simple hides `.pro-only` controls with CSS, so nothing is removed from the DOM or from keyboard commands. New users start in Simple; existing users keep Pro.
 
 ## TypeScript boundaries

@@ -1,3 +1,24 @@
+# CHORYN 0.20.0 — 15 November 2026
+
+The TypeScript regression tests (`tests-typescript`) are merged into this release, so all 565 tests run as strict TypeScript. The four TypeScript checks, the Next.js build (83 offline entries, including the new worker chunk) and the benchmark pass.
+
+**Checked in the browser (production build):**
+
+- A first visit starts in Simple view, with the guided tour and a sample show that has no problems. Before, the sample had 10.
+- The tour highlights its target on every step at 1440 × 900. On iPhone SE, iPhone 15 Pro and iPad Mini it stays on screen and above the phone navigation bar.
+- After two edits and a reload, both undo steps came back: History lists them, and Undo and Redo work.
+- The problems lane is checked in a module worker: a rushed move appeared on the lane 26 ms after the change.
+- In 3D, a shape dropped right of centre landed centred 2.3 m right of centre. While dragging, the landing spots are shown as ghost dancers, through the same rendering path as rehearsal ghosts. I confirmed the drop position, not the preview image.
+- A dancer link (15 kB) opened view-only, straight on that dancer's cue sheet.
+- `npm run start:lan` answered on the computer's network address.
+- The built-in SHA-256 matches Node's for nine sizes, including the padding edge cases.
+
+**Speed at 100 dancers.** Section detection, which now also compares tone, takes 2.3 ms for a 3-minute song. The background problems check takes 79 ms on first open and 42 ms after an edit, off the main thread.
+
+**WebKit and accessibility.** All six iPhone and iPad profiles still pass. axe-core reports 0 WCAG A/AA violations across 11 screens (now including the tour), in light and dark, on desktop and phone. The problem dialog was audited with a real rushed move.
+
+Physical devices, real iOS Safari and Pencil remain untested; `npm run start:lan` is there to make that easy.
+
 # Creative workflow tools — 13 November 2026
 
 561 tests (11 new for the creative tools), the TypeScript checks and the Next.js production build pass. The benchmark tracks the new work at 100 dancers: transition design 0.7 ms, variations 1.6 ms, song sections for a 3-minute song 1.0 ms. The problems check takes 80 ms on first open and 42 ms after moving one formation; it runs once edits settle and never during playback.

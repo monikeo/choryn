@@ -293,7 +293,7 @@ const KEY_DIR=norm([-.32,.84,.44]);
 /** Last-frame statistics of a live 3D stage. */
 export interface Stage3DStats {drawCalls:number; instanced:boolean; indexed:boolean; width:number; height:number; shadows:boolean; shadowReused:boolean; renderer:string; gpuMs:number|null; adaptive:boolean; scale:number}
 /** A mounted 3D stage. Without WebGL only the camera, update and dispose exist. */
-export interface Stage3D {camera:Camera; readonly available:boolean; readonly ready?:Promise<void>; readonly stats?:Stage3DStats; update:(project:Project,positions:Pose[],extras?:StageOptions)=>void; capture?:(ctx:CanvasRenderingContext2D,width:number,height:number)=>void; dispose:()=>void}
+export interface Stage3D {camera:Camera; readonly available:boolean; readonly ready?:Promise<void>; readonly stats?:Stage3DStats; update:(project:Project,positions:Pose[],extras?:StageOptions)=>void; capture?:(ctx:CanvasRenderingContext2D,width:number,height:number)=>void; /** Stage-floor point (project metres) under a screen point, or null off the floor. */ floorAt?:(clientX:number,clientY:number)=>{x:number;z:number}|null; dispose:()=>void}
 type Figure={p:Pose;person:Performer;body:BodyKind;color:number[]};
 /** EXT_disjoint_timer_query (WebGL 1), which lib.dom does not describe. Results are numbers (availability a boolean). */
 interface TimerQueryExtension {TIME_ELAPSED_EXT:number; QUERY_RESULT_EXT:number; QUERY_RESULT_AVAILABLE_EXT:number; GPU_DISJOINT_EXT:number; createQueryEXT():WebGLQuery|null; deleteQueryEXT(query:WebGLQuery):void; beginQueryEXT(target:number,query:WebGLQuery):void; endQueryEXT(target:number):void; getQueryObjectEXT(query:WebGLQuery,pname:number):number}
@@ -547,7 +547,7 @@ export function mountStage3D(host:HTMLElement,project: Project,positions: Pose[]
   const dock=interactive?mountNavigationDock(host,{kind:'spatial',getMode:()=>navigation,mode:value=>{navigation=value;host.dataset.navigation=value;options.onNavigationMode?.(value);},pan:controls!.pan,orbit:controls!.orbit,zoom:controls!.zoom,fit:reset,focus:()=>options.onFocus?.(),signal}):null;
   canvas.addEventListener('webglcontextlost',event=>{if(!disposed){event.preventDefault();contextLost=true;fallback();}},{signal});
   const resize=observeSize(host,requestDraw);requestDraw();
-  return {camera,get available(){return !disposed&&!contextLost;},get ready(){return floor.ready;},
+  return {camera,floorAt,get available(){return !disposed&&!contextLost;},get ready(){return floor.ready;},
    /** Last frame: GPU calls, drawing-buffer size, whether instancing and a cached shadow map were used. */
    get stats(){return {drawCalls,instanced:instancing,indexed,width:canvas.width,height:canvas.height,shadows:!!shadow,shadowReused,renderer:rendererName(),gpuMs:timer&&gpuMs>0?gpuMs:null,adaptive:!!timer,scale:quality};},
    update(project: Project,positions: Pose[],extras:StageOptions={}){

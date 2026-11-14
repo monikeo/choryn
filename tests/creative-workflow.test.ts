@@ -8,7 +8,11 @@ import {phraseStarts,snapToPhrase,snapFormationsToPhrases,detectSections,addSect
 import {timelineProblems,fixProblem} from '../src/problems-model.js';
 import type {Problem} from '../src/problems-model.js';
 import {describeChange} from '../src/history-model.js';
-import {myPart,stageArea,facingWords,travelDirection} from '../src/my-part.js';
+import {myPart,stageArea,facingWords,travelDirection,partLinkFor,parsePartLink,PART_LINK_LIMIT} from '../src/my-part.js';
+import {sampleProject} from '../src/sample-project.js';
+import {sha256} from '../src/backups.js';
+import {saveHistory,loadHistory} from '../src/history-store.js';
+import {createHash} from 'node:crypto';
 import type {Point,Pose,Project,Route} from '../src/types.js';
 
 const at=(project:Project,time:number,id:string)=>samplePerformance(project,time).find(p=>p.performerId===id)!;
@@ -132,6 +136,11 @@ test('song sections are found where the music gets louder or quieter, and become
   for(const s of sections.slice(1))assert.ok(forms.project.formations.some(f=>near(f.time,s.time,1e-3)),`a formation starts at ${s.time}`);
   assert.doesNotThrow(()=>validateProject(forms.project));
   assert.equal(detectSections(new Float32Array(rate*96).fill(.2),rate,p).length,1,'even music is a single section');
+  // Same loudness, brighter tone from 32 s: a chorus as loud as its verse is still a new section.
+  const tone=new Float32Array(rate*96);for(let i=0;i<tone.length;i++){const t=i/rate;tone[i]=Math.sin(2*Math.PI*(t<32?180:900)*t)*.4;}
+  assert.deepEqual(detectSections(tone,rate,p).map(s=>s.time),[0,32],'a change of tone starts a section');
+  const quiet=new Float32Array(rate*96);for(let i=0;i<quiet.length;i++){const t=i/rate;quiet[i]=t<48?(Math.sin(i*12.9898)*43758.5453%1)*.004:Math.sin(2*Math.PI*200*t)*.004;}
+  assert.equal(detectSections(quiet,rate,p).length,1,'tone changes in near silence are ignored');
 });
 
 test('the problems lane finds crowding, off-stage and rushed moves, and one click fixes them',()=>{
@@ -149,6 +158,56 @@ test('the problems lane finds crowding, off-stage and rushed moves, and one clic
   const slower=fixProblem(rush,fast)!.project;assert.equal(slower.formations[0].transition!.duration,rush.formations[1].time-a.time);
   assert.ok(!timelineProblems(slower).some(v=>v.kind==='speed'&&v.formationId===a.id));
   const locked=clone(p);locked.formations[2].status='approved';assert.throws(()=>fixProblem(locked,spacing),/Unlock/);
+});
+
+test('the sample project starts with an empty problems lane and keeps its shapes and timing',()=>{
+  const sample=sampleProject(),plain=createProject();
+  assert.ok(timelineProblems(plain).length>0,'the raw generated show has problems');
+  assert.deepEqual(timelineProblems(sample),[],'the sample a new user sees has none');
+  assert.deepEqual(sample.formations.map(f=>[f.name,f.time]),plain.formations.map(f=>[f.name,f.time]));
+  assert.equal(sample.transitionDuration,8);assert.doesNotThrow(()=>validateProject(sample));
+  for(const count of [1,4,8,16,20])assert.deepEqual(timelineProblems(sampleProject('Cast',count)),[],`${count} dancers start clean`);
+});
+
+test('a dancer link carries the show read-only and opens on that dancer, without the floor plan',()=>{
+  const p=createProject('Links',6),dancer=p.performers[2];
+  p.production.stage.image={data:'data:image/png;base64,'+'A'.repeat(4000),x:0,z:0,width:10,depth:6,rotation:0,opacity:.5};
+  const link=partLinkFor(p,dancer.id,'https://studio.example/'),hash=link.slice(link.indexOf('#'));
+  const parsed=parsePartLink(hash);assert.ok(parsed);assert.equal(parsed.performerId,dancer.id);
+  const shared=validateProject(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(parsed.data),c=>c.charCodeAt(0)))));
+  assert.deepEqual(shared.formations,p.formations);assert.equal(shared.production.stage.image,null,'the floor-plan image is left out');
+  for(const other of ['#rehearsal=abc','#part=x','#part=a b:abc','#app=projects',''])assert.equal(parsePartLink(other),null,other);
+  assert.throws(()=>partLinkFor(p,'nobody','https://studio.example/'),/performer/);
+  const huge=clone(p);huge.notes='x'.repeat(10000);huge.formations.forEach(f=>{f.notes='y'.repeat(5000);});
+  for(let i=0;i<20;i++)huge.cues.push({id:'cue'+i,time:i,label:'z'.repeat(80)});
+  assert.ok(partLinkFor(huge,dancer.id,'').length<PART_LINK_LIMIT*1.4,'links stay within the size limit');
+});
+
+test('undo history survives a reload of the tab, within a size budget, and only for the same saved project',()=>{
+  class MemoryStore{map=new Map<string,string>();limit=Infinity;get length(){return this.map.size;}key(i:number){return [...this.map.keys()][i]??null;}getItem(k:string){return this.map.get(k)??null;}removeItem(k:string){this.map.delete(k);}setItem(k:string,v:string){const used=[...this.map].reduce((s,[key,value])=>s+(key===k?0:value.length),0);if(used+v.length>this.limit)throw new Error('QuotaExceededError');this.map.set(k,v);}}
+  const store=new MemoryStore(),p=createProject('History store',6);p.updatedAt=1000;
+  const steps=Array.from({length:5},(_,i)=>{const s=clone(p);s.formations[1].positions[0].x=i;return {project:s,context:{active:s.formations[1].id,time:i,selected:[s.performers[0].id],clip:{kind:'formation',id:s.formations[1].id}}};});
+  assert.equal(saveHistory(store,p,steps.slice(0,4),steps.slice(4)),4);
+  const loaded=loadHistory(store,p);assert.ok(loaded);
+  assert.deepEqual(loaded.past.map(s=>s.project.formations[1].positions[0].x),[0,1,2,3]);assert.deepEqual(loaded.future.map(s=>s.context?.time),[4]);
+  assert.equal(loadHistory(store,{...p,updatedAt:2000}),null,'a project saved since (another tab) ignores the stored history');
+  assert.equal(loadHistory(store,{...p,id:'other'}),null);
+  const size=JSON.stringify(steps[0].project).length;
+  assert.equal(saveHistory(store,p,steps,[],{budget:size*2.5}),2,'only the newest steps that fit the budget are kept');
+  assert.deepEqual(loadHistory(store,p)!.past.map(s=>s.project.formations[1].positions[0].x),[3,4]);
+  const other=createProject('Other',6);other.updatedAt=5;saveHistory(store,other,steps.map(s=>({...s,project:{...s.project,id:other.id}})),[]);
+  store.limit=size*3.2;assert.ok(saveHistory(store,p,steps,[])>=1,'a full store first forgets other projects, then the oldest steps');
+  assert.equal(loadHistory(store,other),null);assert.ok(loadHistory(store,p)!.past.length>=1);
+  assert.equal(saveHistory(store,p,[],[]),0);assert.equal(loadHistory(store,p),null,'an empty history removes the entry');
+  store.map.set('choryn.history.v1:'+p.id,'{broken');assert.equal(loadHistory(store,p),null);
+});
+
+test('the built-in SHA-256 used over plain http matches the platform hash',()=>{
+  const hex=(bytes:Uint8Array)=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  for(const size of [0,3,55,56,63,64,65,1000,100003]){
+    const data=new Uint8Array(size);for(let i=0;i<size;i++)data[i]=(i*31+7)&255;
+    assert.equal(hex(sha256(data)),createHash('sha256').update(data).digest('hex'),`${size} bytes`);
+  }
 });
 
 test('history steps describe what changed in plain words',()=>{

@@ -4,7 +4,7 @@ import {contrastText} from './colors.js';
 import {uid, timecode, samplePerformance, validateProject, transitionSettings, warnings, clone} from './engine.js';
 import {newStageObject, getRoute, routeDistance, cueCSV, rehearsalICS, safeReference} from './production-model.js';
 import {icon} from './icons.js';
-import {myPart} from './my-part.js';
+import {myPart,partLinkFor} from './my-part.js';
 import {performerPackage} from './performer-export.js';
 import type {Action,Cue,Formation,Point,Project,Rehearsal,ReviewComment,Route,StageProp,StudioServices} from './types.js';
 
@@ -18,6 +18,8 @@ let api:FeaturesApi;
 let report:ScanReport|null=null;
 let reportBusy=false;
 let portalPerformer='';
+/** Opens the performer portal on one dancer (used by dancer links). */
+export function setPortalPerformer(id:string){portalPerformer=id;}
 const esc=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'} as Record<string,string>)[c]);
 const byId=<T extends {id:string}>(list:T[],id:string|undefined)=>list.find(v=>v.id===id);
 const field=(name:string,label:string,value:string|number='',type='text',extra='')=>`<label class="field">${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
@@ -52,7 +54,7 @@ function renderReview(p:Project){return `<div class="feature-page">${header('REV
 /** "My part": the performer's show as a cue sheet in plain words, printable and downloadable. */
 function partSheet(p:Project,performerId:string){
   const steps=myPart(p,performerId),offstage=steps.filter(s=>!s.visible).length;
-  return `<section class="feature-card my-part" aria-labelledby="my-part-title"><div class="card-title"><h2 id="my-part-title">Your cue sheet</h2><div class="my-part-actions">${action('portal-previous','Previous dancer','prev','button')}${action('portal-next','Next dancer','next','button')}${action('print-part','Print','export','button')}${action('download-part','Download my pack','export','button primary')}</div></div><p class="field-help">${steps.length} ${steps.length===1?'formation':'formations'}${offstage?` · offstage in ${offstage}`:''}. Counts are phrase.count. Stage left and right are your own left and right as you face the audience.</p><ol class="part-steps">${steps.map(s=>`<li class="part-step ${s.visible?'':'offstage'}"><button class="part-count" data-feature-action="portal-formation" data-id="${s.formationId}" aria-label="Show ${esc(s.name)} on stage, count ${s.count}"><b>${s.count}</b><small>${timecode(s.time)}</small></button><div class="part-body"><strong>${esc(s.name)}</strong><p class="part-spot">${s.visible?`${icon('target')}${esc(s.area)} · ${esc(s.facing)}`:'Offstage'}</p>${s.travel?`<p class="part-travel">${icon('path')}Travel ${s.travel.distance} m ${esc(s.travel.direction)} over ${s.travel.counts} ${s.travel.counts===1?'count':'counts'}</p>`:''}${s.neighbours.length?`<p class="part-neighbours">${icon('people')}Beside ${s.neighbours.map(esc).join(' and ')}</p>`:''}${s.notes?`<p class="part-notes">${esc(s.notes)}</p>`:''}</div></li>`).join('')}</ol></section>`;
+  return `<section class="feature-card my-part" aria-labelledby="my-part-title"><div class="card-title"><h2 id="my-part-title">Your cue sheet</h2><div class="my-part-actions">${action('portal-previous','Previous dancer','prev','button')}${action('portal-next','Next dancer','next','button')}${action('copy-part-link','Copy my link','share','button')}${action('print-part','Print','export','button')}${action('download-part','Download my pack','export','button primary')}</div></div><p class="field-help">${steps.length} ${steps.length===1?'formation':'formations'}${offstage?` · offstage in ${offstage}`:''}. Counts are phrase.count. Stage left and right are your own left and right as you face the audience.</p><ol class="part-steps">${steps.map(s=>`<li class="part-step ${s.visible?'':'offstage'}"><button class="part-count" data-feature-action="portal-formation" data-id="${s.formationId}" aria-label="Show ${esc(s.name)} on stage, count ${s.count}"><b>${s.count}</b><small>${timecode(s.time)}</small></button><div class="part-body"><strong>${esc(s.name)}</strong><p class="part-spot">${s.visible?`${icon('target')}${esc(s.area)} · ${esc(s.facing)}`:'Offstage'}</p>${s.travel?`<p class="part-travel">${icon('path')}Travel ${s.travel.distance} m ${esc(s.travel.direction)} over ${s.travel.counts} ${s.travel.counts===1?'count':'counts'}</p>`:''}${s.neighbours.length?`<p class="part-neighbours">${icon('people')}Beside ${s.neighbours.map(esc).join(' and ')}</p>`:''}${s.notes?`<p class="part-notes">${esc(s.notes)}</p>`:''}</div></li>`).join('')}</ol></section>`;
 }
 function renderPortal(p:Project){
   const performer=byId(p.performers,portalPerformer)||p.performers[0];portalPerformer=performer.id;
@@ -111,6 +113,7 @@ async function onClick(e:MouseEvent){
     case 'portal':api.mode('performer');break;case 'highlight-performer':api.selectPerformer(portalPerformer);break;
     case 'portal-formation':api.selectFormation(id!);api.selectPerformer(portalPerformer);break;
     case 'portal-next':case 'portal-previous':{const index=p.performers.findIndex(v=>v.id===portalPerformer),step=a==='portal-next'?1:-1;portalPerformer=p.performers[(index+step+p.performers.length)%p.performers.length].id;api.render();break;}
+    case 'copy-part-link':{const person=byId(p.performers,portalPerformer)||p.performers[0];let link='';try{link=partLinkFor(p,person.id,location.origin+location.pathname);}catch(error){api.toast(errorMessage(error));break;}try{await navigator.clipboard.writeText(link);api.toast(`Link to ${person.name}’s part copied. It opens read-only on their cue sheet; nothing is uploaded.`);}catch{api.dialog(`Link for ${esc(person.name)}`,`<label class="field">Copy this read-only link<textarea rows="5" readonly>${esc(link)}</textarea></label><p class="field-help">The choreography travels inside the link itself. Send it in a message; it opens on ${esc(person.name)}’s cue sheet.</p>`);}break;}
     case 'print-part':document.body.classList.add('printing-part');try{globalThis.print?.();}finally{setTimeout(()=>document.body.classList.remove('printing-part'),500);}break;
     case 'download-part':{const person=byId(p.performers,portalPerformer)||p.performers[0];api.download(performerPackage(p,person.id).html,`${person.name} — my part.html`,'text/html');api.toast(`${person.name}’s rehearsal pack downloaded. Open it on any phone or print it.`);break;}
     case 'routes':routesDialog([...api.selected()][0]);break;

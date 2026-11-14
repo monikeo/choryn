@@ -45,25 +45,32 @@ export function snapFormationsToPhrases(project:Project,counts=8){
 export interface Section {time:number; end:number; energy:number; level:'calm'|'groove'|'peak'; label:string}
 
 /**
- * Finds song sections: the music's loudness (RMS) is measured per phrase, and a
- * new section starts where loudness jumps or drops sharply between phrases
- * (at least `minPhrases` phrases apart). `samples` is the mono source audio.
+ * Finds song sections. Each phrase gets two measures: loudness (RMS) and tone
+ * (zero-crossing rate: brighter sounds, such as hi-hats or a lead line, cross zero
+ * more often than a bass-heavy verse). A new section starts where either changes
+ * sharply between phrases, at least `minPhrases` phrases after the last one, so
+ * a chorus as loud as its verse is still found. `samples` is the mono source audio.
  */
-export function detectSections(samples:Float32Array,sampleRate:number,project:Project,{counts=8,minPhrases=2,threshold=.32}:{counts?:number;minPhrases?:number;threshold?:number}={}):Section[]{
+export function detectSections(samples:Float32Array,sampleRate:number,project:Project,{counts=8,minPhrases=2,threshold=.32,toneThreshold=.45}:{counts?:number;minPhrases?:number;threshold?:number;toneThreshold?:number}={}):Section[]{
   const sourceDuration=samples.length/sampleRate,w=musicWindow(project,sourceDuration),length=phraseSeconds(project.bpm,counts);
-  const phrases:{time:number;end:number;rms:number}[]=[];
+  const phrases:{time:number;end:number;rms:number;tone:number}[]=[];
   for(const time of phraseStarts(project,counts)){
     const end=Math.min(time+length,project.duration,w.end),start=Math.max(time,w.start);if(end-start<length*.5)continue;
     const a=Math.max(0,Math.floor((w.sourceStart+start-w.start)*sampleRate)),b=Math.min(samples.length,Math.floor((w.sourceStart+end-w.start)*sampleRate));if(b-a<64)continue;
     let sum=0;const stride=Math.max(1,Math.floor((b-a)/20000));let n=0;for(let i=a;i<b;i+=stride){sum+=samples[i]*samples[i];n++;}
-    phrases.push({time,end:time+length,rms:Math.sqrt(sum/Math.max(1,n))});
+    // Zero crossings need contiguous samples: count them in eight short windows spread over the phrase.
+    const block=Math.min(2048,b-a),step=Math.max(block,Math.floor((b-a)/8));let crossings=0,counted=0;
+    for(let s=a;s+block<=b&&counted<8*block;s+=step){for(let i=s+1;i<s+block;i++)if((samples[i]>=0)!==(samples[i-1]>=0))crossings++;counted+=block-1;}
+    phrases.push({time,end:time+length,rms:Math.sqrt(sum/Math.max(1,n)),tone:crossings/Math.max(1,counted)});
   }
   if(!phrases.length)return [];
-  const loud=(v:number)=>Math.log(Math.max(1e-5,v));
+  const log=(v:number,floor:number)=>Math.log(Math.max(floor,v)),audible=(p:{rms:number})=>p.rms>.01;
   const boundaries=[0];
   for(let i=1;i<phrases.length;i++){
-    const jump=Math.abs(loud(phrases[i].rms)-loud(phrases[i-1].rms));
-    if(jump>=threshold&&i-boundaries[boundaries.length-1]>=minPhrases)boundaries.push(i);
+    const loudness=Math.abs(log(phrases[i].rms,1e-5)-log(phrases[i-1].rms,1e-5))/threshold;
+    // Tone is only compared between audible phrases: near silence is all noise and crosses zero constantly.
+    const tone=audible(phrases[i])&&audible(phrases[i-1])?Math.abs(log(phrases[i].tone,1e-4)-log(phrases[i-1].tone,1e-4))/toneThreshold:0;
+    if(Math.max(loudness,tone)>=1&&i-boundaries[boundaries.length-1]>=minPhrases)boundaries.push(i);
   }
   const sections=boundaries.map((first,k)=>{const last=(boundaries[k+1]??phrases.length)-1,slice=phrases.slice(first,last+1),rms=Math.sqrt(slice.reduce((s,p)=>s+p.rms*p.rms,0)/slice.length);return {time:phrases[first].time,end:Math.min(project.duration,phrases[last].end),rms};});
   const sorted=sections.map(s=>s.rms).sort((a,b)=>a-b),median=sorted[Math.floor(sorted.length/2)]||1,top=sorted[sorted.length-1]||1;

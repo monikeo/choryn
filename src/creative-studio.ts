@@ -16,6 +16,7 @@ import {evaluateTransition} from './production-next-model.js';
 import {stagePoint,worldPoint} from './stage2d.js';
 import {formatCount} from './music-model.js';
 import {errorMessage} from './errors.js';
+import {startTour,maybeStartTour} from './tour.js';
 
 /**
  * Creative tools around the editor: the transition designer (styles, canon and
@@ -35,6 +36,10 @@ export interface CreativeApi {
   /** Moves through history: negative undoes, positive redoes, that many steps. */
   travel:(steps:number)=>void;
   firstRun:boolean;
+  /** 3D view: the stage-floor point under a screen point (null off the floor or in 2D). */
+  floorAt:(clientX:number,clientY:number)=>Point|null;
+  /** 3D view: shows (or clears, with null) ghost dancers where a dragged shape would land. */
+  preview3D:(positions:Pose[]|null)=>void;
 }
 let api:CreativeApi;
 const $=<T extends Element=HTMLElement>(s:string,root:ParentNode=document)=>root.querySelector<T>(s);
@@ -160,10 +165,32 @@ let problems:Problem[]=[],problemTimer:ReturnType<typeof setTimeout>|undefined;
 const PROBLEM_ICON:Record<string,string>={spacing:'people',boundary:'box',obstacle:'warning',speed:'clock'};
 /** Re-checks the choreography shortly after edits settle and redraws the lane. */
 export function scheduleProblems(delay=200){clearTimeout(problemTimer);problemTimer=setTimeout(syncProblems,delay);}
+// The checks run in a worker when the browser allows one; otherwise (or if it fails) on the main thread.
+let worker:Worker|null|undefined,workerRequest=0;
+function problemsWorker():Worker|null{
+  if(worker!==undefined)return worker;
+  try{worker=typeof Worker==='function'?new Worker(new URL('./problems-worker.js',import.meta.url),{type:'module'}):null;}catch{worker=null;}
+  if(worker){
+    worker.onmessage=(event:MessageEvent<{id:number;problems?:Problem[];error?:string}>)=>{if(event.data.id!==workerRequest)return;if(event.data.problems){problems=event.data.problems;renderProblems();}else{problems=checkHere();renderProblems();}};
+    worker.onerror=()=>{worker?.terminate();worker=null;problems=checkHere();renderProblems();};
+  }
+  return worker;
+}
+const checkHere=()=>{try{return timelineProblems(api.project());}catch{return [];}};
+/** What the checks need, without the floor-plan image and reference video, so posting stays cheap. */
+function checkedProject(project:Project):Project{return {...project,referenceVideo:null,production:project.production&&{...project.production,stage:{...project.production.stage,image:null}}};}
 export function syncProblems(){
-  const tracks=$('#timeline-tracks'),labels=$('.track-labels'),timeline=$('.timeline');if(!tracks||!labels||!timeline)return;
+  if(!$('#timeline-tracks'))return;
   if(api.playing()){scheduleProblems(1000);return;}
-  const project=api.project();try{problems=timelineProblems(project);}catch{problems=[];}
+  // Draw the last result at once (a rebuilt timeline never flickers), then refresh it.
+  renderProblems();
+  const background=problemsWorker();
+  if(!background){problems=checkHere();renderProblems();return;}
+  try{background.postMessage({id:++workerRequest,project:checkedProject(api.project())});}catch{worker?.terminate();worker=null;problems=checkHere();renderProblems();}
+}
+function renderProblems(){
+  const tracks=$('#timeline-tracks'),labels=$('.track-labels'),timeline=$('.timeline');if(!tracks||!labels||!timeline)return;
+  const project=api.project();
   tracks.querySelector('.problem-lane')?.remove();labels.querySelector('.problem-track')?.remove();
   const byFormation=new Map<string,Problem[]>();for(const p of problems){if(!byFormation.has(p.formationId))byFormation.set(p.formationId,[]);byFormation.get(p.formationId)!.push(p);}
   tracks.querySelectorAll<HTMLElement>('.timeline-formation[data-formation]').forEach(el=>{const list=byFormation.get(el.dataset.formation!);el.classList.toggle('has-problem',!!list);if(list)el.dataset.problems=list.map(p=>p.message).join('\n');else delete el.dataset.problems;});
@@ -230,12 +257,15 @@ interface ShapeDrag {type:string; id:number; x:number; y:number; started:boolean
 let shapeDrag:ShapeDrag|null=null,suppressClick=false;
 function stageAt(clientX:number,clientY:number):Point|null{
   const wrap=$('#stage-wrap');if(!wrap)return null;const box=wrap.getBoundingClientRect();if(clientX<box.left||clientX>box.right||clientY<box.top||clientY>box.bottom)return null;
-  const group=$<SVGGElement>('#stage-transform'),matrix=group?.getScreenCTM?.();if(!group||!matrix)return {x:0,z:0};
-  const p=new DOMPoint(clientX,clientY).matrixTransform(matrix.inverse()),w=worldPoint(api.project(),p),s=api.project().stage;
-  return {x:Math.max(-s.width/2,Math.min(s.width/2,w.x)),z:Math.max(-s.depth/2,Math.min(s.depth/2,w.z))};
+  const s=api.project().stage,inside=(w:Point)=>({x:Math.max(-s.width/2,Math.min(s.width/2,w.x)),z:Math.max(-s.depth/2,Math.min(s.depth/2,w.z))});
+  const group=$<SVGGElement>('#stage-transform'),matrix=group?.getScreenCTM?.();
+  // 3D: the floor point under the finger, as the 3D stage's own dancer drags use.
+  if(!group||!matrix){const floor=api.floorAt(clientX,clientY);return floor?inside(floor):null;}
+  return inside(worldPoint(api.project(),new DOMPoint(clientX,clientY).matrixTransform(matrix.inverse())));
 }
 function drawShapeGhost(positions:Pose[]|null){
-  const group=$<SVGGElement>('#stage-transform');document.getElementById('shape-ghost')?.remove();if(!group||!positions)return;
+  const group=$<SVGGElement>('#stage-transform');document.getElementById('shape-ghost')?.remove();
+  if(!group){api.preview3D(positions);return;}if(!positions)return;
   const project=api.project(),g=document.createElementNS('http://www.w3.org/2000/svg','g');g.id='shape-ghost';g.setAttribute('aria-hidden','true');
   g.innerHTML=positions.filter(p=>p.visible!==false).map(p=>{const pt=stagePoint(project,p);return `<circle cx="${pt.x}" cy="${pt.y}" r="17" class="shape-ghost-dot"/>`;}).join('');group.append(g);
 }
@@ -247,13 +277,13 @@ function endShapeDrag(drop:boolean){
 // ---------------------------------------------------------------- wiring
 export function creativeCommands(){
   const run=(title:string,go:()=>void,keywords:string)=>({title,group:'Create',run:go,keywords});
-  return [run('Design transition: styles, canon & ripple',()=>transitionDesigner(),'transition canon ripple explode implode spiral peel follow stagger cascade'),run('Show me variations of this formation',variationsDialog,'variation mirror flip rotate swap alternative idea'),run('Phrases & song sections',musicStructureDialog,'music phrase eight count section snap structure verse chorus'),run('Editing history',historyDialog,'undo redo history steps back'),run('Shapes palette (drag onto stage)',()=>{paletteOpen=!paletteOpen;syncPalette();},'shape drag drop template palette'),run(`Switch to ${uiLevel()==='pro'?'Simple':'Pro'} view`,()=>setLevel(uiLevel()==='pro'?'simple':'pro'),'simple pro beginner advanced interface level')];
+  return [run('Design transition: styles, canon & ripple',()=>transitionDesigner(),'transition canon ripple explode implode spiral peel follow stagger cascade'),run('Show me variations of this formation',variationsDialog,'variation mirror flip rotate swap alternative idea'),run('Phrases & song sections',musicStructureDialog,'music phrase eight count section snap structure verse chorus'),run('Editing history',historyDialog,'undo redo history steps back'),run('Shapes palette (drag onto stage)',()=>{paletteOpen=!paletteOpen;syncPalette();},'shape drag drop template palette'),run('Take the guided tour',startTour,'tour help onboarding tutorial getting started first steps'),run(`Switch to ${uiLevel()==='pro'?'Simple':'Pro'} view`,()=>setLevel(uiLevel()==='pro'?'simple':'pro'),'simple pro beginner advanced interface level')];
 }
 /** Call after each render or partial refresh of the workstation. */
 export function syncCreative(){applyLevel();syncPalette();if($('#timeline-tracks')&&!$('.problem-lane')&&!$('.timeline.has-problems-checked'))syncProblems();else scheduleProblems();$('.timeline')?.classList.add('has-problems-checked');}
 
 export function setupCreative(adapter:CreativeApi){
-  api=adapter;applyLevel();
+  api=adapter;applyLevel();maybeStartTour({firstRun:api.firstRun,readOnly:api.readOnly()});
   document.addEventListener('click',async event=>{
     const target=event.target as HTMLElement,el=target.closest<HTMLElement>('[data-creative],[data-creative-style],[data-shape]');if(!el)return;
     if(el.dataset.shape){if(suppressClick)return;applyShape(el.dataset.shape,null);return;}
@@ -274,6 +304,7 @@ export function setupCreative(adapter:CreativeApi){
         case 'section-cues':{const result=addSectionCues(project,sections);if(!result.added){api.toast('Each section already has a cue.');break;}api.close();api.replace(result.project,`${plural(result.added,'section cue')} added to the timeline.`);break;}
         case 'section-formations':{const result=addSectionFormations(project,sections);if(!result.added.length){api.toast('Each section already starts with a formation.');break;}api.close();api.replace(result.project,`${plural(result.added.length,'new formation')} at the section changes. Reshape each one on stage.`,{formationId:result.added[0]});break;}
         case 'history':historyDialog();break;
+        case 'tour':api.close();startTour();break;
         case 'history-jump':{const steps=Number(el.dataset.steps);if(!steps)break;api.close();api.travel(steps);api.toast(steps<0?`Went back ${plural(-steps,'step')}. Redo or History brings them back.`:`Went forward ${plural(steps,'step')}.`);break;}
         case 'problem':{const problem=problems.find(p=>p.id===el.dataset.problem);if(problem)problemDialog(problem);break;}
         case 'fix-problem':{const problem=problems.find(p=>p.id===el.dataset.problem);if(!problem)break;const result=fixProblem(project,problem);api.close();if(!result){api.toast('Nothing to change automatically here.');break;}api.replace(result.project,result.message,{formationId:problem.formationId});break;}
