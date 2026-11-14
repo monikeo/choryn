@@ -50,7 +50,7 @@ The creative tools write ordinary project data, so playback, analysis, exports, 
 
 ## TypeScript boundaries
 
-Everything authored for this project is TypeScript, apart from the regression tests:
+Everything authored for this project is TypeScript:
 
 | Code | Language | Checked by |
 | --- | --- | --- |
@@ -58,9 +58,9 @@ Everything authored for this project is TypeScript, apart from the regression te
 | Application modules (`src/*.ts`) | TS, **strict** | `tsconfig.json` |
 | Service worker (`sw.ts`) | TS, **strict** | `tsconfig.worker.json` |
 | Build, test, preview, benchmark and icon scripts (`scripts/*.ts`) | TS, **strict** | `tsconfig.scripts.json`; run directly by Node's built-in type stripping (Node 22.18+) |
-| Regression tests (`tests/*.test.mjs`) | JavaScript | run by `node --test` |
+| Regression tests (`tests/*.test.ts`, shared doubles in `tests/support/`) | TS, **strict** | `tsconfig.tests.json`; stripped by `scripts/test.ts` and run by `node --test` |
 
-`npm run typecheck` runs all three projects, and `npm run build` refuses to build if any of them fails.
+`npm run typecheck` runs all four projects, and `npm run build` refuses to build if any of them fails.
 
 `src/types.ts` holds the shared contracts for performers, poses, formations, props, attendance, tracks, cues, cameras, views and exports. Imported project data still passes through the runtime validators; compile-time types do not replace validation.
 
@@ -70,7 +70,7 @@ Everything authored for this project is TypeScript, apart from the regression te
 - Element lookups name the element they expect (`$<HTMLInputElement>('#…')`). A non-null `!` marks only lookups the markup guarantees, such as a node rendered in the same function or a `data-*` value read from an element matched by `[data-*]`.
 - Feature modules take a typed adapter: `Pick<StudioServices, …>` from `src/types.ts` plus their own callbacks.
 
-**Tests stay JavaScript for now.** They drive the modules through deliberately loose doubles (fake DOM, WebGL and media objects); converting them means typing those doubles, about 760 compiler findings. They import the same type-stripped modules the browser runs.
+**Tests and their doubles.** Tests drive the modules through deliberately small doubles (fake DOM, WebGL, media and worker objects) that implement only what the code under test touches. The doubles are typed on the test's side, and each crosses into application code at one named seam from `tests/support/seam.ts`: `fake<HTMLElement>(host)` for a double standing in for a browser or library API, `partial<Route>({...})` for a record that deliberately omits fields the code must tolerate. `tests/support/globals.ts` installs and restores globals, and `tests/support/sandbox.ts` runs functions extracted from `app.ts` source text in a VM context, typed with the declarations that source adds. Tests import `../src/x.js`; type-checking resolves those to the `.ts` modules and the runner to their stripped copies.
 
 The unmodified Mediabunny distribution remains JavaScript, with the matching upstream `.d.ts` declarations and license files. Third-party package implementations are also distributed in their upstream formats.
 
@@ -131,6 +131,6 @@ There is no account, database or cloud-sync backend. Existing projects remain in
 
 ## Verification
 
-The Node runner strips erasable TypeScript into an ignored test directory, where the existing model and VM regression tests execute. The legacy HTML and worker-path fixtures support those regression tests only. Additional framework tests inspect the real Next.js export, verify every offline checksum and execute the generated worker against the exported files with networking disabled after installation.
+The Node runner strips the erasable TypeScript of `src/` and `tests/` into an ignored test directory, where the model and VM regression tests execute. The legacy HTML and worker-path fixtures support those regression tests only. Additional framework tests inspect the real Next.js export, verify every offline checksum and execute the generated worker against the exported files with networking disabled after installation.
 
 Interactive browser checks are recorded in [VERIFICATION.md](VERIFICATION.md). They are separate from physical-device, OS-installation and every-browser testing.

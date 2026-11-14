@@ -11,18 +11,28 @@ process.emitWarning=((warning:string|Error,...rest:unknown[])=>String(typeof war
 export const strip=(source:string)=>stripTypeScriptTypes(source,{mode:'strip'});
 
 /**
- * Writes an executable copy of src/ into `out` (an ignored folder under .openai/local):
- * every .ts module becomes the same file with its types removed, other files are copied.
+ * Copies the folder `input` into `output`: every .ts module becomes the same file
+ * with a .js name and its types removed, declaration files are skipped and other
+ * files are copied unchanged. Import specifiers already name the .js files.
+ */
+export async function stripTree(input:string,output:string){
+  await mkdir(output,{recursive:true});
+  for(const entry of await readdir(input,{withFileTypes:true})){
+    const from=resolve(input,entry.name);
+    if(entry.isDirectory())await stripTree(from,resolve(output,entry.name));
+    else if(entry.name.endsWith('.d.ts'))continue;
+    else if(entry.name.endsWith('.ts'))await writeFile(resolve(output,entry.name.replace(/\.ts$/,'.js')),strip(await readFile(from,'utf8')));
+    else await cp(from,resolve(output,entry.name));
+  }
+}
+
+/**
+ * Writes an executable copy of src/ into `out` (an ignored folder under .openai/local).
  * Tests and the benchmark import these modules directly with Node.
  */
 export async function stripSources(root:string,out:string){
   if(!out.startsWith(resolve(root,'.openai/local')+sep))throw Error('Invalid runtime output path');
-  await rm(out,{recursive:true,force:true});await mkdir(resolve(out,'src'),{recursive:true});
-  for(const name of await readdir(resolve(root,'src'))){
-    if(name.endsWith('.d.ts'))continue;
-    const input=resolve(root,'src',name);
-    if(name.endsWith('.ts'))await writeFile(resolve(out,'src',name.replace(/\.ts$/,'.js')),strip(await readFile(input,'utf8')));
-    else await cp(input,resolve(out,'src',name));
-  }
+  await rm(out,{recursive:true,force:true});
+  await stripTree(resolve(root,'src'),resolve(out,'src'));
   await writeFile(resolve(out,'package.json'),'{"type":"module"}');
 }

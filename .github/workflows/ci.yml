@@ -31,7 +31,8 @@ jobs:
       - name: Install
         run: npm ci
 
-      # The build type-checks the app and the service worker, then exports to dist/.
+      # The build type-checks the app, the service worker, the scripts and the
+      # tests, then exports to dist/.
       # Some tests read dist/ (offline manifest, worker, built HTML), so it runs first.
       - name: Build
         run: npm run build
