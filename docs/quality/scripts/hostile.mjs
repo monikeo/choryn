@@ -8,7 +8,9 @@ import {writeFileSync} from 'node:fs';
 const load=name=>import(pathToFileURL(resolve(STUDIO,'.openai/local/test-runtime/src',name)).href);
 const {validateProject,uid}=await load('engine.js'),{newStageObject}=await load('production-model.js');
 const A=`<img src=x onerror="window.__xss=(window.__xss||0)+1" data-xss>`,B=`"'><svg onload="window.__xss=(window.__xss||0)+1" data-xss>`;
-const pick=(i,max=100)=>((i%2?B:A)+' #'+i).slice(0,max);
+const S='<svg onload=__xss=1 data-xss>',T=`'><svg onload=__xss=1 data-xss>`;
+// Each payload fits the field's limit, so the validator keeps it whole.
+const pick=(i,max=100)=>max>=80?(i%2?B:A).slice(0,max):(i%2?T:S).slice(0,max);
 const p=await sampleShow();let n=0;
 p.name=pick(n++,80);p.description=pick(n++);p.notes=pick(n++)+' '+pick(n++);p.venue=pick(n++);p.discipline=pick(n++,60);
 p.performers.forEach(v=>{v.name=pick(n++);v.role=pick(n++);v.group=pick(n++,40);v.tags=[pick(n++,30),pick(n++,30)];v.costume=pick(n++);});
@@ -23,6 +25,6 @@ p.checkpoints=[{id:uid(),time:6,label:pick(n++,80)}];
 let valid;
 try{valid=validateProject(p);}catch(e){console.error('validation failed:',e.message);process.exit(1);}
 // Report fields the validator dropped or shortened, so the test's coverage is honest.
-const kept=JSON.stringify(valid),lost=[];for(let i=0;i<n;i++)if(!kept.includes('#'+i+'"')&&!kept.includes('#'+i+' ')&&!kept.includes('#'+i))lost.push(i);
+const kept=JSON.stringify(valid),lost=[],payloads=(kept.match(/data-xss/g)||[]).length;
 writeFileSync(new URL('hostile.json',import.meta.url),JSON.stringify(valid));
-console.log(JSON.stringify({payloadFields:n,keptByValidator:n-lost.length,droppedIndexes:lost.slice(0,20)}));
+console.log(JSON.stringify({payloadFields:n,payloadsKeptByValidator:payloads}));

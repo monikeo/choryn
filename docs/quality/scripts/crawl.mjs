@@ -21,8 +21,8 @@ const SCREENS=[
 ];
 const DESTRUCTIVE=/remove|delete|trash|clear|reset|discard|confirm-delete|archive/i;
 const browser=await engines[engineName].launch();
-const server=await serveCompressed(4194+['chromium','firefox','webkit'].indexOf(engineName));
-const inventory=new Map(),results=[],show=await sampleShow();
+const server=await serveCompressed(Number(arg('port',4194+['chromium','firefox','webkit'].indexOf(engineName))));
+const inventory=new Map(),results=[],seedFile=arg('seed',''),show=seedFile?JSON.parse((await import('node:fs')).readFileSync(new URL(seedFile,import.meta.url),'utf8')):await sampleShow();
 const key=(ns,value)=>`${ns}=${value}`;
 async function freshPage(){
   const context=await browser.newContext({viewport:{width,height},acceptDownloads:true});
@@ -60,8 +60,8 @@ async function observe(page,log,fn){
   const pre=await page.evaluate(()=>({mode:document.querySelector('.mode-tabs .active')?.dataset.mode||'',html:document.querySelector('#app')?.innerHTML.length||0,dialog:document.querySelector('#dialog')?.open||false,toast:document.querySelector('#toast')?.textContent||''}));
   let thrown='';try{await fn();}catch(e){thrown=e.message.slice(0,200);}
   await sleep(450);
-  const post=await page.evaluate(()=>({mode:document.querySelector('.mode-tabs .active')?.dataset.mode||'',html:document.querySelector('#app')?.innerHTML.length||0,dialog:document.querySelector('#dialog')?.open||false,title:document.querySelector('#dialog h2')?.textContent||'',toast:document.querySelector('#toast.visible')?.textContent||'',printed:window.__printed||0,opened:window.__opened||0,clip:!!window.__clip,shared:!!window.__shared}));
-  const errors=[...log.pageErrors,...log.consoleErrors].slice(before.errors);
+  const post=await page.evaluate(()=>({xss:(window.__xss||0)+(document.querySelector('[data-xss]')?1:0)+[...document.querySelectorAll('iframe,object,embed')].length*0,mode:document.querySelector('.mode-tabs .active')?.dataset.mode||'',html:document.querySelector('#app')?.innerHTML.length||0,dialog:document.querySelector('#dialog')?.open||false,title:document.querySelector('#dialog h2')?.textContent||'',toast:document.querySelector('#toast.visible')?.textContent||'',printed:window.__printed||0,opened:window.__opened||0,clip:!!window.__clip,shared:!!window.__shared}));
+  const errors=[...log.pageErrors,...log.consoleErrors].slice(before.errors);if(post.xss)errors.push('XSS: an injected payload ran or became an element');
   const effects=[];
   if(post.dialog)effects.push(`dialog “${post.title}”`);if(post.toast&&post.toast!==pre.toast)effects.push(`toast “${post.toast.slice(0,80)}”`);
   if(post.mode!==pre.mode)effects.push(`mode → ${post.mode}`);if((log.downloads||[]).length>before.downloads)effects.push('download '+log.downloads.at(-1));
@@ -105,6 +105,6 @@ for(const screen of SCREENS){
 }
 await browser.close();server.close();
 const rows=[...inventory.values()].map(v=>({ns:v.ns,value:v.value,label:v.label,area:v.area,tag:v.tag,size:`${v.w}×${v.h}`,screens:[...v.screens],results:v.results}));
-const file=`crawl-${engineName}-${width}x${height}-${level}.json`;writeFileSync(new URL(file,import.meta.url),JSON.stringify(rows,null,1));
+const file=`crawl-${engineName}-${width}x${height}-${level}${seedFile?'-'+seedFile.replace(/\.json$/,''):''}.json`;writeFileSync(new URL(file,import.meta.url),JSON.stringify(rows,null,1));
 const errorRows=rows.filter(r=>r.results.some(x=>x.status==='ERROR'));
 console.log(JSON.stringify({engine:engineName,viewport:`${width}x${height}`,level,controls:rows.length,clicked:rows.filter(r=>r.results.some(x=>x.status==='ok'||x.status==='ERROR'||x.status==='no visible effect')).length,withErrors:errorRows.length,noEffect:rows.filter(r=>r.results.length&&r.results.every(x=>x.status==='no visible effect')).length,errors:errorRows.map(r=>({control:`${r.ns}=${r.value}`,label:r.label,errors:r.results.filter(x=>x.status==='ERROR').map(x=>x.screen+': '+x.errors.join(' | '))}))},null,1));

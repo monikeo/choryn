@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 export {chromium,firefox,webkit,devices};
-// The studio checkout: two folders up from docs/quality/scripts, unless STUDIO_DIR is set.
+// The studio checkout: three folders up from docs/quality/scripts, unless STUDIO_DIR is set.
 export const STUDIO=process.env.STUDIO_DIR||fileURLToPath(new URL('../../../',import.meta.url));
 export const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
