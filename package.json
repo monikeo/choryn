@@ -10,7 +10,8 @@
     "start:lan": "node scripts/serve.ts --lan",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json && tsc -p tsconfig.scripts.json && tsc -p tsconfig.tests.json",
     "test": "node scripts/test.ts",
-    "bench": "node scripts/bench.ts"
+    "bench": "node scripts/bench.ts",
+    "size": "node scripts/size.ts"
   },
   "dependencies": {
     "next": "16.4.3",
