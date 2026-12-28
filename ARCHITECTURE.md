@@ -1,6 +1,6 @@
 # Application architecture
 
-CHORYN 0.20 runs on Next.js 16.4.3, React 19.3.1 and TypeScript 5.9.3. The exact dependencies are pinned in `package-lock.json`.
+CHORYN 0.20 runs on Next.js 16.5.3, React 19.3.1 and TypeScript 5.9.3. The exact dependencies are pinned in `package-lock.json`.
 
 ## Routes and rendering
 
