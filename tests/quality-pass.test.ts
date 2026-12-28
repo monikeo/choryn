@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {createProject} from '../src/engine.js';
 import type {Project} from '../src/types.js';
 import {runIn} from './support/sandbox.js';
+import {parseSetlistManifest} from '../src/setlists.js';
 
 // Regression tests for defects found in the quality pass (docs/quality/report.md).
 const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
@@ -20,6 +21,16 @@ test('Formation actions: an approved formation cannot be deleted, and the dialog
   assert.match(dialogs[1].body,/id="delete-formation-reason">Unlock this formation to delete it\./);
   context.form=()=>project.formations[0];context.formationActionsDialog();
   assert.match(dialogs[2].body,/The opening formation cannot be deleted\./);
+});
+
+test('a damaged setlist manifest gets a plain message, not the JSON parser error',()=>{
+  assert.throws(()=>parseSetlistManifest('{not json'),/This file is not a CHORYN setlist manifest/);
+  assert.throws(()=>parseSetlistManifest(' '.repeat(1_000_001)),/smaller than 1 MB/);
+  assert.throws(()=>parseSetlistManifest('{"version":1,"shows":[{"id":1,"items":"x"}]}'),/shows/,'shape errors still come from validation');
+  const ok=parseSetlistManifest('{"version":1,"shows":[]}');assert.deepEqual(ok.shows,[]);
+  assert.equal(({} as Record<string,unknown>).polluted,undefined);
+  parseSetlistManifest('{"version":1,"shows":[],"__proto__":{"polluted":"yes"}}');
+  assert.equal(({} as Record<string,unknown>).polluted,undefined,'a __proto__ key in the manifest never reaches Object.prototype');
 });
 
 test('Formation actions: a refusal from the model becomes a message, not an unhandled error',()=>{

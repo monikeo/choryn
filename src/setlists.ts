@@ -14,6 +14,12 @@ interface ShowSession {showId:string; name:string; entries:ShowEntry[]; index:nu
 export interface ShowAdapter {openProject:(projectId:string)=>unknown; seek:(time:number)=>void; play:()=>unknown; pause:()=>void; playing?:()=>boolean; changed?:(state:ReturnType<ReturnType<typeof createShowRunner>['state']>)=>void; finished?:()=>void; error?:(error:unknown)=>void}
 type Timer=ReturnType<typeof setTimeout>;
 const id=(v:unknown)=>typeof v==='string'&&/^[-\w]{1,100}$/.test(v),text=(v:unknown)=>typeof v==='string'&&v.trim()&&v.length<=200,finite=(n:unknown,a:number,b:number)=>typeof n==='number'&&Number.isFinite(n)&&n>=a&&n<=b;
+/** Reads an imported setlist manifest; damaged or foreign files get a plain message instead of a parser error. */
+export function parseSetlistManifest(text:string):SetlistCollection{
+  if(text.length>1000000)throw Error('Choose a setlist manifest smaller than 1 MB.');
+  let data:Unchecked;try{data=JSON.parse(text);}catch{throw Error('This file is not a CHORYN setlist manifest. Choose a .json file exported from Setlists.');}
+  return validateSetlists(data);
+}
 export function validateSetlists(input:Unchecked):SetlistCollection{
  if(!input||input.version!==1||!Array.isArray(input.shows)||input.shows.length>30)throw Error('Invalid CHORYN setlist collection.');const ids=new Set();
  const shows=input.shows.map((show:Unchecked):Show=>{if(!show||!id(show.id)||ids.has(show.id)||!text(show.name)||!Array.isArray(show.entries)||show.entries.length>100)throw Error('Use up to 30 named shows with 100 entries each.');ids.add(show.id);const entries=new Set();return {id:show.id,name:show.name,entries:show.entries.map((v:Unchecked):SetlistEntry=>{if(!v||!id(v.id)||entries.has(v.id)||!text(v.name))throw Error('Invalid setlist entry.');entries.add(v.id);if(v.type==='break'&&finite(v.duration,1,3600))return {id:v.id,type:'break',name:v.name,duration:v.duration};if(v.type==='routine'&&id(v.projectId)&&finite(v.start,0,3600)&&finite(v.end,0,3600)&&v.end-v.start>=.0999)return {id:v.id,type:'routine',name:v.name,projectId:v.projectId,start:v.start,end:v.end};throw Error('Invalid routine range or intermission duration.');})};});return {version:1,shows};
