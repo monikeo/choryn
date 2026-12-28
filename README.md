@@ -116,6 +116,22 @@ MP4 export depends on H.264 support and, when music is included, a compatible au
 
 Build the project and serve `dist/` from a static host. Use HTTPS for a deployed PWA, serve JavaScript modules with the correct MIME type, and keep `sw.js` at the application root. Localhost is supported for local testing.
 
+Every exported page carries a Content-Security-Policy `<meta>`, so it applies even offline. The policy allows this origin only, and inline scripts only by their build-time hash. Some protections can only be sent as HTTP headers. `dist/_headers` lists them in the format Netlify and Cloudflare Pages read; on other hosts, set the same headers:
+
+| Header | Value | Why |
+| --- | --- | --- |
+| `Content-Security-Policy` | `frame-ancestors 'none'` | No other site can frame the studio (clickjacking) |
+| `X-Frame-Options` | `DENY` | The same, for older browsers |
+| `X-Content-Type-Options` | `nosniff` | Files are only run as their declared type |
+| `Referrer-Policy` | `no-referrer` | Rehearsal and dancer links carry the show in the address; it is never sent to other sites |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=()` | The studio uses none of these |
+| `Cross-Origin-Opener-Policy` | `same-origin` | Windows the studio opens cannot be reached from other sites |
+| `Cache-Control` on `/sw.js` | `no-cache` | Updates are found promptly |
+
+`npm start` and `npm run start:lan` send the same headers.
+
+Some hosts inject their own scripts into every page, for example a sign-in gate or a security challenge. If those scripts change per request, no build-time hash can allow them, and the `<meta>` policy blocks them. On such a host, check that its features still work after deploying. If they don't, build with `CHORYN_CSP=off npm run build` and set an equivalent policy as a header that includes the host's own sources.
+
 The tracked `.openai/hosting.json` belongs to the existing hosted CHORYN deployment. A fork should use its own hosting configuration and identity.
 
 ## Source layout

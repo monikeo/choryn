@@ -30,6 +30,8 @@ test('the generated offline manifest hashes runtime assets and lazy chunks witho
  for(const file of await walk(dist)){
   const path='/'+relative(dist,file).split(sep).join('/');if(path==='/sw.js')continue;
   if(/^\/(?:404|_not-found)(?:[/.]|$)/.test(path)){assert.equal(shell.includes(path),false);continue;}
+  // Host configuration (security headers), not a runtime asset: hosts do not serve it, so caching it would fail the install.
+  if(path==='/_headers'){assert.equal(shell.includes(path),false);continue;}
   assert.ok(shell.includes(path),'Not cached: '+path);
   assert.equal(createHash('sha256').update(await readFile(file)).digest('hex'),integrity[path],path);
  }

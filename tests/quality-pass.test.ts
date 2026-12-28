@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {createHash} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {request} from 'node:http';
 import {createProject} from '../src/engine.js';
 import type {Project} from '../src/types.js';
 import {runIn} from './support/sandbox.js';
@@ -43,6 +47,33 @@ test('links: damaged dancer links and unknown dancers are explained, not silentl
   const huge=readLink('#rehearsal='+'A'.repeat(LINK_DECODE_LIMIT));assert.equal(huge.kind,'damaged');
   assert.equal(partLinkNotice(p,p.performers[1].id),'');
   assert.match(partLinkNotice(p,'someone-else'),/not in this show/);
+});
+
+test('security: every exported page carries a strict Content-Security-Policy before any script',async()=>{
+  const root=process.env.CHORYN_SOURCE_ROOT;assert.ok(root,'Run this suite through npm test.');
+  for(const page of ['index.html','offline.html']){
+    const html=await readFile(resolve(root,'dist',page),'utf8'),meta=html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+    assert.ok(meta,`${page} has a CSP`);const policy=meta[1],at=html.indexOf(meta[0]),firstScript=html.indexOf('<script');
+    assert.ok(firstScript<0||at<firstScript,`${page}: the policy comes before every script`);
+    const directive=(name:string)=>policy.split(';').map(s=>s.trim()).find(s=>s.startsWith(name+' '))||'';
+    assert.match(directive('default-src'),/^default-src 'self'$/);assert.match(directive('object-src'),/'none'/);assert.match(directive('base-uri'),/'none'/);assert.match(directive('frame-src'),/'none'/);
+    assert.doesNotMatch(directive('script-src'),/unsafe-inline|unsafe-eval|https?:|\*/,'scripts: this origin and hashed inline scripts only');
+    for(const m of html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g))assert.ok(policy.includes(`'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`),`${page}: inline script allowed by its hash`);
+  }
+  const headers=await readFile(resolve(root,'dist','_headers'),'utf8');
+  for(const h of ["frame-ancestors 'none'",'X-Content-Type-Options: nosniff','Referrer-Policy: no-referrer','X-Frame-Options: DENY'])assert.ok(headers.includes(h),h);
+});
+
+test('security: the preview server refuses paths outside dist/, dotfiles and Windows path tricks, and sends security headers',async()=>{
+  const root=process.env.CHORYN_SOURCE_ROOT;assert.ok(root,'Run this suite through npm test.');
+  const port=4300+Math.floor(Math.random()*500),child=spawn(process.execPath,['scripts/serve.ts'],{cwd:root,env:{...process.env,PORT:String(port)}});
+  try{
+    await new Promise<void>((ok,fail)=>{child.stdout.on('data',(d:Buffer)=>{if(String(d).includes('CHORYN Studio'))ok();});child.on('exit',()=>fail(new Error('server exited')));setTimeout(()=>fail(new Error('timeout')),10000);});
+    const get=(path:string)=>new Promise<{status:number;headers:Record<string,unknown>}>(ok=>{const req=request({host:'127.0.0.1',port,path,method:'GET'},res=>{res.resume();res.on('end',()=>ok({status:res.statusCode||0,headers:res.headers}));});req.on('error',()=>ok({status:0,headers:{}}));req.end();});
+    const home=await get('/');assert.equal(home.status,200);
+    assert.equal(home.headers['x-content-type-options'],'nosniff');assert.equal(home.headers['content-security-policy'],"frame-ancestors 'none'");assert.equal(home.headers['referrer-policy'],'no-referrer');
+    for(const path of ['/../package.json','/..%2fpackage.json','/%2e%2e/package.json','/..%5cpackage.json','/.git/config','/.env','/index.html::$DATA','/index.html.','/index.html%20','/%00','/_next/../../package.json'])assert.ok([403,404].includes((await get(path)).status),path);
+  }finally{child.kill();}
 });
 
 test('Formation actions: a refusal from the model becomes a message, not an unhandled error',()=>{
