@@ -32,7 +32,7 @@ import {contrastText} from './colors.js';
 import { COLORS, uid, clamp, clone, timecode, generateLayout, interpolatePosition, samplePerformance, transitionSettings, beatAt, warnings, validateProject } from './engine.js';
 import { icon } from './icons.js';
 import {setupFeatures,featureModes,featureNav,renderFeature,routesDialog,editMovement,editProp,setPortalPerformer} from './features.js';
-import {parsePartLink} from './my-part.js';
+import {readLink,partLinkNotice} from './my-part.js';
 import {getRoute} from './production-model.js';
 import {packBackup,unpackBackup} from './backups.js';
 import {formationSVG} from './exports.js';
@@ -101,11 +101,12 @@ if(!projects.length) projects=[sampleProject()];
 let project=projects.find(p=>p.id===preference('choryn.activeProject',''))||projects[0];
 let readOnly=false;
 // A rehearsal link is #rehearsal=<data>; a dancer's own link is #part=<performer id>:<data> and opens on their cue sheet.
-const partLink=parsePartLink(location.hash);let partPerformer='';
-if(location.hash.startsWith('#rehearsal=')||partLink) {
-  try { if(location.hash.length>7*1024*1024)throw Error();project=validateProject(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(partLink?partLink.data:location.hash.slice(11)),c=>c.charCodeAt(0)))));readOnly=true;if(partLink&&project.performers.some(p=>p.id===partLink.performerId))partPerformer=partLink.performerId; }
+const link=readLink(location.hash);let partPerformer='';
+if(link.kind==='rehearsal'||link.kind==='part') {
+  try { project=validateProject(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(link.data),c=>c.charCodeAt(0)))));readOnly=true;if(link.kind==='part'){const notice=partLinkNotice(project,link.performerId);if(notice)setTimeout(()=>toast(notice),200);else partPerformer=link.performerId;} }
   catch { setTimeout(()=>toast('The rehearsal link could not be opened.'),200); }
 }
+else if(link.kind==='damaged')setTimeout(()=>toast(link.message),200);
 let active=project.formations[1]?.id || project.formations[0].id;
 let time=project.formations.find(f=>f.id===active)!.time;
 let selected=new Set<string>(), tab='formations', mode='formation', tool='cursor', search='', showGrid=true, showPaths=false, snap=true, labels=true, view='2d', mirror=false, rotation=0, flip=false, zoom=1, pan={x:0,y:0};
@@ -831,7 +832,7 @@ function printSheets(){
 $<HTMLDialogElement>('#dialog').addEventListener('click',e=>{if(e.target===$<HTMLDialogElement>('#dialog')){const rect=(e.target as HTMLDialogElement).getBoundingClientRect();if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)closeDialog();}});
 window.addEventListener('pagehide',persistNow);
 window.addEventListener('storage',event=>{if(event.key===storageKey&&event.newValue!==lastStorageRaw){storageConflict=true;saveState='blocked';updateSaveStatus();}});
-window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#rehearsal=')||parsePartLink(location.hash))location.reload();});
+window.addEventListener('hashchange',()=>{if(readLink(location.hash).kind!=='none')location.reload();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){pause();persistNow();}});
 const replaceProject=(next:Project,message?:string,options:{formationId?:string;time?:number}={})=>{if(readOnly)return;next=applyReorderRelations(project,cleanLinks(cleanEnsemble(next)));assertEnsembleEdits(project,next);enforceConstraints(next,project);assertProductionLocks(project,next);const valid=validateProject(next);pause();remember();project=valid;if(options.formationId&&project.formations.some(f=>f.id===options.formationId))active=options.formationId;if(!project.formations.some(f=>f.id===active))active=project.formations[0].id;time=clamp(options.time??time,0,project.duration);if(loopRegion){loopRegion.end=Math.min(loopRegion.end,project.duration);if(loopRegion.start>=loopRegion.end){loopRegion=null;loop=false;}}commit(message);};
 

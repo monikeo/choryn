@@ -29,6 +29,18 @@ export function travelDirection(dx:number,dz:number){
 export const PART_LINK_LIMIT=120000;
 /** Reads a dancer link's hash, `#part=<performer id>:<base64 project>`, or null for any other hash. */
 export function parsePartLink(hash:string){const match=/^#part=([A-Za-z0-9_-]{1,80}):([A-Za-z0-9+/=]+)$/.exec(hash);return match?{performerId:match[1],data:match[2]}:null;}
+/** What a page address asks the studio to open: a rehearsal link, a dancer link, a damaged link, or nothing. */
+export type LinkRequest={kind:'none'}|{kind:'rehearsal';data:string}|{kind:'part';performerId:string;data:string}|{kind:'damaged';message:string};
+/** Longest link the studio will decode: Chromium refuses addresses over 2 MB, and shared links are created far smaller. */
+export const LINK_DECODE_LIMIT=2*1024*1024;
+export function readLink(hash:string):LinkRequest{
+  if((hash.startsWith('#rehearsal=')||hash.startsWith('#part='))&&hash.length>LINK_DECODE_LIMIT)return {kind:'damaged',message:'This link is too large to open. Ask for a portable backup instead.'};
+  if(hash.startsWith('#rehearsal='))return {kind:'rehearsal',data:hash.slice(11)};
+  if(hash.startsWith('#part=')){const part=parsePartLink(hash);return part?{kind:'part',...part}:{kind:'damaged',message:'This dancer link is damaged or incomplete. Ask for a new link.'};}
+  return {kind:'none'};
+}
+/** The notice for a dancer link whose dancer is not in the show it carries, or '' when the dancer is there. */
+export function partLinkNotice(project:Pick<Project,'performers'>,performerId:string){return project.performers.some(p=>p.id===performerId)?'':'That dancer is not in this show, so the whole show is open, read-only.';}
 /**
  * A read-only link that opens one dancer's cue sheet. The project travels in the
  * link itself (nothing is uploaded); the floor-plan image and reference video are

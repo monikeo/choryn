@@ -5,6 +5,7 @@ import {createProject} from '../src/engine.js';
 import type {Project} from '../src/types.js';
 import {runIn} from './support/sandbox.js';
 import {parseSetlistManifest} from '../src/setlists.js';
+import {readLink,partLinkNotice,LINK_DECODE_LIMIT} from '../src/my-part.js';
 
 // Regression tests for defects found in the quality pass (docs/quality/report.md).
 const app=await readFile(new URL('../src/app.js',import.meta.url),'utf8');
@@ -31,6 +32,17 @@ test('a damaged setlist manifest gets a plain message, not the JSON parser error
   assert.equal(({} as Record<string,unknown>).polluted,undefined);
   parseSetlistManifest('{"version":1,"shows":[],"__proto__":{"polluted":"yes"}}');
   assert.equal(({} as Record<string,unknown>).polluted,undefined,'a __proto__ key in the manifest never reaches Object.prototype');
+});
+
+test('links: damaged dancer links and unknown dancers are explained, not silently ignored',()=>{
+  const p=createProject('Links',4),data=Buffer.from(JSON.stringify(p)).toString('base64');
+  assert.deepEqual(readLink(''),{kind:'none'});assert.deepEqual(readLink('#app=projects'),{kind:'none'});
+  assert.deepEqual(readLink('#rehearsal='+data),{kind:'rehearsal',data});
+  assert.deepEqual(readLink('#part='+p.performers[1].id+':'+data),{kind:'part',performerId:p.performers[1].id,data});
+  for(const bad of ['#part=x','#part=<img>:'+data,'#part=a b:'+data,'#part=:'+data]){const r=readLink(bad);assert.equal(r.kind,'damaged',bad);}
+  const huge=readLink('#rehearsal='+'A'.repeat(LINK_DECODE_LIMIT));assert.equal(huge.kind,'damaged');
+  assert.equal(partLinkNotice(p,p.performers[1].id),'');
+  assert.match(partLinkNotice(p,'someone-else'),/not in this show/);
 });
 
 test('Formation actions: a refusal from the model becomes a message, not an unhandled error',()=>{
